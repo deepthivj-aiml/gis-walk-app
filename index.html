@@ -1,0 +1,89 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GIS Walk — Talk, Walk Any Road in 3D</title><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b5">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>body{font-family:system-ui;margin:0;background:#0f172a;color:#fff}header{padding:14px;background:#14532d}main{padding:12px;max-width:1000px;margin:auto}
+input,button{font-size:17px;padding:12px;border-radius:12px;border:0;margin:4px}input{width:min(520px,90%)}button{background:#22c55e;color:#052e16;font-weight:700;cursor:pointer}
+button.alt{background:#38bdf8}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+.card{background:#1e293b;border-radius:16px;padding:12px}canvas{width:100%;border-radius:12px;background:#87ceeb}#map{height:320px;border-radius:12px}
+video{width:100%;border-radius:12px;background:#000}.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}.stats b{font-size:24px;display:block}
+#milestone{font-size:20px;color:#fde68a;min-height:28px}.small{color:#cbd5e1;font-size:14px}</style></head><body>
+<header><h2>🚶 GIS Walk</h2><div>Talk: “Set location Puthenvelikkara Bazar” — then walk in place. Camera sees your motion, avatar walks that road.</div></header>
+<main>
+<input id="place" value="Puthenvelikkara Bazar, Kerala, India"><button onclick="findPlace()">📍 Find location</button>
+<button class="alt" onclick="voice()">🎤 Talk</button><button class="alt" onclick="camera()">📷 Start camera</button>
+<button onclick="demoWalk()">▶ Demo walk (no camera)</button>
+<p id="status">Ready. Find location, start camera, walk/run in place.</p><p id="milestone"></p>
+<div class="stats card">
+<div><b id="steps">0</b>steps</div><div><b id="dist">0</b>meters</div><div><b id="cal">0</b>kcal</div><div><b id="speed">0</b>km/h</div></div>
+<div class="grid">
+<div class="card"><h3>3D road visual</h3><canvas id="c" width="640" height="420"></canvas><p class="small">Avatar leg/arm swing = your camera motion. Road/buildings move as you walk.</p></div>
+<div class="card"><h3>Your camera motion</h3><video id="v" autoplay playsinline muted></video><canvas id="m" width="160" height="120" style="display:none"></canvas>
+<p class="small">Video stays on your phone. Only motion amount is measured in browser. No upload.</p></div>
+</div>
+<div class="card"><h3>GIS map — real location & route</h3><div id="map"></div><p id="coords" class="small"></p></div>
+<div class="card"><h3>Milestones</h3><div id="badges">🏁 Start walking</div>
+<p class="small">100 steps 🌱 · 500 steps 🔥 · 1000 steps 🏅 · 1 km 🏆 · 100 kcal ⭐</p></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let lat=10.178,lon=76.216,map,marker,routeLine,route=[],routeIdx=0,steps=0,dist=0,cal=0,motion=0,lastStep=0,phase=0,offset=0,demo=false,weight=65;
+map=L.map('map').setView([lat,lon],16);L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{attribution:'© OpenStreetMap'}).addTo(map);
+marker=L.marker([lat,lon]).addTo(map);
+async function findPlace(){
+ const q=document.getElementById('place').value;status('Searching GIS: '+q);
+ try{let r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));let j=await r.json();
+ if(!j.length){status('Not found. Try adding city/state.');return}
+ lat=+j[0].lat;lon=+j[0].lon;marker.setLatLng([lat,lon]).bindPopup(j[0].display_name).openPopup();map.setView([lat,lon],17);
+ coords.textContent=j[0].display_name+' | '+lat.toFixed(5)+', '+lon.toFixed(5);status('Found: '+j[0].display_name);await makeRoute();
+ }catch(e){status('GIS search failed: '+e.message)}
+}
+async function makeRoute(){ // OSRM walking route to a point ~800m east
+ let lon2=lon+0.008,lat2=lat+0.002;
+ try{let r=await fetch(`https://router.project-osrm.org/route/v1/foot/${lon},${lat};${lon2},${lat2}?overview=full&geometries=geojson`);let j=await r.json();
+ route=j.routes[0].geometry.coordinates.map(c=>[c[1],c[0]]);}catch(e){route=[[lat,lon],[lat2,lon2]]}
+ if(routeLine)map.removeLayer(routeLine);routeLine=L.polyline(route,{color:'lime',weight:6}).addTo(map);routeIdx=0;
+}
+function status(t){document.getElementById('status').textContent=t}
+function voice(){let SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){alert('Voice needs Chrome on Android. Type location instead.');return}
+ let r=new SR();r.lang='en-IN';r.onresult=e=>{let t=e.results[0][0].transcript;status('Heard: '+t);
+ t=t.replace(/set location|go to|walk in|take me to/i,'').trim();document.getElementById('place').value=t;findPlace()};r.onerror=e=>status('Voice error '+e.error);r.start();status('Listening… say: Set location Puthenvelikkara Bazar')}
+async function camera(){try{let s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'},audio:false});v.srcObject=s;status('Camera on. Walk/run in place facing camera.');motionLoop()}catch(e){alert('Camera permission needed: '+e.message)}}
+let prev=null;
+function motionLoop(){let ctx=m.getContext('2d');setInterval(()=>{if(!v.videoWidth)return;ctx.drawImage(v,0,0,160,120);
+ let d=ctx.getImageData(0,0,160,120).data,sum=0;if(prev){for(let i=0;i<d.length;i+=16)sum+=Math.abs(d[i]-prev[i]);motion=Math.min(1,sum/(d.length/16)/28)}
+ prev=d;if(motion>0.22&&Date.now()-lastStep>380){lastStep=Date.now();addStep(motion)}},120)}
+function demoWalk(){demo=!demo;status(demo?'Demo walking…':'Demo stopped')}
+setInterval(()=>{if(demo){motion=0.55+Math.random()*0.3;addStep(motion)}},520);
+function addStep(inten){steps++;let stepLen=0.55+inten*0.45;dist+=stepLen;let met=3+inten*6;cal+=met*weight*(1/3600)*0.9;
+ speed.textContent=(stepLen*1.9*3.6).toFixed(1);update();moveOnRoute()}
+function moveOnRoute(){if(route.length>1){routeIdx=Math.min(route.length-1,routeIdx+1);marker.setLatLng(route[routeIdx]);map.panTo(route[routeIdx])}}
+function update(){document.getElementById('steps').textContent=steps;document.getElementById('dist').textContent=Math.round(dist);
+ document.getElementById('cal').textContent=cal.toFixed(1);
+ let b=[];if(steps>=100)b.push('🌱100');if(steps>=500)b.push('🔥500');if(steps>=1000)b.push('🏅1000');if(dist>=1000)b.push('🏆1km');if(cal>=100)b.push('⭐100kcal');
+ badges.textContent=b.length?b.join('  '):'🏁 Start walking';
+ milestone.textContent=steps==100?'🎉 Milestone: 100 steps!':steps==500?'🎉 Milestone: 500 steps!':steps==1000?'🏅 Milestone: 1000 steps!':Math.round(dist)==1000?'🏆 Milestone: 1 km!':'';
+}
+// 3D pseudo perspective road
+let ctx=c.getContext('2d');
+function draw(){phase+=0.08+motion*0.35;offset=(offset+motion*8)%60;
+ ctx.fillStyle='#7dd3fc';ctx.fillRect(0,0,640,210);ctx.fillStyle='#fde68a';ctx.beginPath();ctx.arc(560,55,32,0,7);ctx.fill();
+ ctx.fillStyle='#22c55e';ctx.fillRect(0,210,640,210);
+ // buildings/shops both sides moving
+ for(let i=0;i<8;i++){let z=((i*70+offset*2)%560);let s=0.25+z/560;let y=210+z*0.36;let h=90*s+20,w=55*s+15;
+  ctx.fillStyle=['#f97316','#eab308','#ec4899','#38bdf8'][i%4];ctx.fillRect(320-150*s-w,y-h,w,h);ctx.fillRect(320+150*s,y-h,w,h);
+  ctx.fillStyle='#fff';ctx.font=`${10+14*s}px sans-serif`;ctx.fillText('SHOP',320-145*s-w,y-h+20);ctx.fillText('BAZAR',320+155*s,y-h+20);}
+ // road trapezoid
+ ctx.fillStyle='#334155';ctx.beginPath();ctx.moveTo(285,210);ctx.lineTo(355,210);ctx.lineTo(560,420);ctx.lineTo(80,420);ctx.closePath();ctx.fill();
+ ctx.strokeStyle='#fff';ctx.lineWidth=5;ctx.setLineDash([28,28]);ctx.lineDashOffset=-offset*3;ctx.beginPath();ctx.moveTo(320,215);ctx.lineTo(320,420);ctx.stroke();ctx.setLineDash([]);
+ // avatar
+ let bob=Math.abs(Math.sin(phase))*8*(0.4+motion),x=320,y=330-bob,swing=Math.sin(phase)*(18+motion*28);
+ ctx.strokeStyle='#111827';ctx.lineWidth=9;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x-swing,y+62);ctx.moveTo(x,y);ctx.lineTo(x+swing,y+62);ctx.stroke(); // legs
+ ctx.strokeStyle='#2563eb';ctx.beginPath();ctx.moveTo(x,y-58);ctx.lineTo(x,y+2);ctx.stroke(); // torso
+ ctx.strokeStyle='#111827';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(x,y-48);ctx.lineTo(x-swing,y-8);ctx.moveTo(x,y-48);ctx.lineTo(x+swing,y-8);ctx.stroke(); // arms
+ ctx.fillStyle='#fbbf24';ctx.beginPath();ctx.arc(x,y-78,20,0,7);ctx.fill();ctx.fillStyle='#111';ctx.beginPath();ctx.arc(x-7,y-82,3,0,7);ctx.arc(x+7,y-82,3,0,7);ctx.fill();
+ ctx.fillStyle='#052e16';ctx.font='bold 18px sans-serif';ctx.fillText(document.getElementById('place').value.slice(0,34),16,28);
+ requestAnimationFrame(draw)}
+draw();findPlace();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
