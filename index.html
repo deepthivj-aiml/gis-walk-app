@@ -81,7 +81,7 @@ async function loadBuildings(){try{let q=`[out:json];way["building"](around:600,
  let data={type:'FeatureCollection',features:feats};
  if(map3d.getSource('bld'))map3d.getSource('bld').setData(data);else{map3d.addSource('bld',{type:'geojson',data});
  map3d.addLayer({id:'bld3d',type:'fill-extrusion',source:'bld',paint:{'fill-extrusion-color':'#fb923c','fill-extrusion-height':['get','h'],'fill-extrusion-opacity':0.9}})}
- status(statusText=>statusText);console.log('buildings',feats.length)}catch(e){console.log(e)}}
+ console.log('buildings',feats.length)}catch(e){console.log(e)}}
 let _find=findPlace;findPlace=async()=>{await _find();map3d.flyTo({center:[lon,lat],zoom:17.5,pitch:62});loadPhotos();map3d.once('idle',loadBuildings);setTimeout(loadBuildings,2500)};
 findPlace();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
