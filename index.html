@@ -53,7 +53,7 @@ function motionLoop(){let ctx=m.getContext('2d');setInterval(()=>{if(!v.videoWid
  let d=ctx.getImageData(0,0,160,120).data,sum=0;if(prev){for(let i=0;i<d.length;i+=16)sum+=Math.abs(d[i]-prev[i]);motion=Math.min(1,sum/(d.length/16)/10);document.getElementById('motionVal').textContent=Math.round(motion*100)+'%'}
  prev=d;if(motion>0.10&&Date.now()-lastStep>420){lastStep=Date.now();addStep(motion)}},120)}
 function demoWalk(){demo=!demo;status(demo?'Demo walking…':'Demo stopped')}
-setInterval(()=>{if(demo){motion=0.55+Math.random()*0.3;addStep(motion)}},520);
+setInterval(()=>{if(demo){motion=0.55+Math.random()*0.3;document.getElementById('motionVal').textContent=Math.round(motion*100)+'% (demo)';addStep(motion)}},520);
 function addStep(inten){steps++;let stepLen=0.55+inten*0.45;dist+=stepLen;let met=3+inten*6;cal+=met*weight*(1/3600)*0.9;
  speed.textContent=(stepLen*1.9*3.6).toFixed(1);update();moveOnRoute()}
 function moveOnRoute(){if(route.length>1){routeIdx=Math.min(route.length-1,routeIdx+1);marker.setLatLng(route[routeIdx]);map.panTo(route[routeIdx]);if(window.map3d)map3d.easeTo({center:[route[routeIdx][1],route[routeIdx][0]],duration:400})}}
@@ -75,7 +75,14 @@ setInterval(()=>{if(motion>0.08){bearing+=motion*1.2;map3d.easeTo({bearing:beari
 async function loadPhotos(){try{let u=`https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=3000&ggslimit=8&prop=imageinfo&iiprop=url&iiurlwidth=300&format=json&origin=*`;
  let j=await(await fetch(u)).json();let pages=Object.values(j.query?.pages||{});
  photos.innerHTML=pages.map(p=>`<img src="${p.imageinfo[0].thumburl}" style="height:90px;border-radius:8px" title="Real photo near location">`).join('')||'<span class=small>No nearby Wikimedia photos</span>'}catch(e){}}
-let _find=findPlace;findPlace=async()=>{await _find();map3d.flyTo({center:[lon,lat],zoom:17.5,pitch:62});loadPhotos()};
+async function loadBuildings(){try{let q=`[out:json];way["building"](around:600,${lat},${lon});out geom;`;
+ let j=await(await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:q})).json();
+ let feats=j.elements.filter(e=>e.geometry).map(e=>({type:'Feature',properties:{h:6+Math.random()*10},geometry:{type:'Polygon',coordinates:[e.geometry.map(g=>[g.lon,g.lat])]}}));
+ let data={type:'FeatureCollection',features:feats};
+ if(map3d.getSource('bld'))map3d.getSource('bld').setData(data);else{map3d.addSource('bld',{type:'geojson',data});
+ map3d.addLayer({id:'bld3d',type:'fill-extrusion',source:'bld',paint:{'fill-extrusion-color':'#fb923c','fill-extrusion-height':['get','h'],'fill-extrusion-opacity':0.9}})}
+ status(statusText=>statusText);console.log('buildings',feats.length)}catch(e){console.log(e)}}
+let _find=findPlace;findPlace=async()=>{await _find();map3d.flyTo({center:[lon,lat],zoom:17.5,pitch:62});loadPhotos();map3d.once('idle',loadBuildings);setTimeout(loadBuildings,2500)};
 findPlace();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
 </script></body></html>
