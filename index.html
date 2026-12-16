@@ -76,7 +76,7 @@ async function loadPhotos(){try{let u=`https://commons.wikimedia.org/w/api.php?a
  let j=await(await fetch(u)).json();let pages=Object.values(j.query?.pages||{});
  photos.innerHTML=pages.map(p=>`<img src="${p.imageinfo[0].thumburl}" style="height:90px;border-radius:8px" title="Real photo near location">`).join('')||'<span class=small>No nearby Wikimedia photos</span>'}catch(e){}}
 async function loadBuildings(){try{let q=`[out:json];way["building"](around:600,${lat},${lon});out geom;`;
- let j=await(await fetch('https://overpass-api.de/api/interpreter',{method:'POST',body:q})).json();
+ let j=await(await fetch('https://overpass-api.de/api/interpreter',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'data='+encodeURIComponent(q)})).json();
  let feats=j.elements.filter(e=>e.geometry).map(e=>({type:'Feature',properties:{h:6+Math.random()*10},geometry:{type:'Polygon',coordinates:[e.geometry.map(g=>[g.lon,g.lat])]}}));
  let data={type:'FeatureCollection',features:feats};
  if(map3d.getSource('bld'))map3d.getSource('bld').setData(data);else{map3d.addSource('bld',{type:'geojson',data});
